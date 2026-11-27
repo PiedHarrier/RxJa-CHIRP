@@ -523,7 +523,7 @@ final class MemoryScreen extends ToolScreen {
     }
 
     private void importCsv() {
-        app.pickFile("text/*", new String[]{"text/csv", "application/csv", "application/vnd.ms-excel"}, (name, bytes) -> {
+         app.pickFile("*/*", new String[]{"text/csv", "application/csv", "application/vnd.ms-excel", "application/octet-stream"}, (name, bytes)-> {
             if (bytes == null) return;
             try {
                 List<Channel> parsed = parseCsv(decodeCsv(bytes));
@@ -551,7 +551,7 @@ final class MemoryScreen extends ToolScreen {
                     .append(String.format(Locale.US, "%.2f", c.step)).append(',').append(csv(c.skip)).append(',')
                     .append(csv(powerLabel(c.power))).append(',').append(csv(c.comment)).append(',').append(csv(c.scanList)).append("\r\n");
         }
-        app.saveFile("uvk1-rxja-memory.csv", csv.toString().getBytes(StandardCharsets.UTF_8));
+        app.saveFile("uvk1-rxja-memory.csv", csv.toString().getBytes(StandardCharsets.UTF_8), "text/csv");
     }
 
     private static String csv(String value) {
