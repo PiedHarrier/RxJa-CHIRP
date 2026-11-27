@@ -10,6 +10,8 @@ import android.content.SharedPreferences;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.net.Uri;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
@@ -25,6 +27,7 @@ import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayDeque;
 import java.util.List;
@@ -120,7 +123,7 @@ public class MainActivity extends Activity {
         scroll.addView(column, Ui.matchWrap());
 
         LinearLayout header = Ui.row(this);
-        TextView logo = Ui.text(this, "RxJa Tools", 24, Ui.ACCENT, true);
+        TextView logo = Ui.text(this, "RxJa-Chirp", 24, Ui.ACCENT, true);
         logo.setLetterSpacing(0.06f);
         header.addView(logo, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -136,7 +139,7 @@ public class MainActivity extends Activity {
         column.addView(card("ic_slots", "Channel memory", "Edit RxJa channels and import/export CSV", "memory"));
 
         TextView legal = Ui.text(this,
-                "RxJa Tools · Channel memory edition", 11, Ui.MUTED, false);
+                "RxJa-Chirp · Channel memory edition", 11, Ui.MUTED, false);
         legal.setPadding(Ui.dp(this, 4), Ui.dp(this, 18), Ui.dp(this, 4), 0);
         column.addView(legal);
 
@@ -485,7 +488,7 @@ public class MainActivity extends Activity {
         pendingFile = callback;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(mime);
+        intent.setType(mime == null || mime.trim().isEmpty() ? "*/*" : mime);
         if (extraMimes != null && extraMimes.length > 0) {
             intent.putExtra(Intent.EXTRA_MIME_TYPES, extraMimes);
         }
@@ -493,7 +496,7 @@ public class MainActivity extends Activity {
             startActivityForResult(intent, REQ_FILE);
         } catch (Exception e) {
             pendingFile = null;
-            toast("Could not open the file picker.");
+            toast("Could not open the file picker: " + e.getMessage());
         }
     }
 
@@ -516,17 +519,32 @@ public class MainActivity extends Activity {
         }
     }
 
-    private byte[] readUri(Uri uri) {
+    private byte[] readUri(Uri uri) throws IOException {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) return null;
+            if (in == null) throw new IOException("The selected document could not be opened.");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[16384];
             int n;
             while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            if (out.size() == 0) throw new IOException("The selected file is empty.");
             return out.toByteArray();
+        } catch (IOException e) {
+            throw e;
         } catch (Exception e) {
-            return null;
+            throw new IOException("Could not read the selected file: " + e.getMessage(), e);
         }
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Exception ignored) { }
+        String fallback = uri.getLastPathSegment();
+        return fallback == null ? "selected file" : fallback;
     }
 
     @Override
@@ -541,13 +559,15 @@ public class MainActivity extends Activity {
                 callback.onFile(null, null);
                 return;
             }
-            String name = uri.getLastPathSegment();
-            if (name == null) name = "file";
-            final String fileName = name;
+            final String fileName = displayName(uri);
             /* Firmware and 2 MiB flash images: never read them on the UI thread. */
             new Thread(() -> {
-                byte[] bytes = readUri(uri);
-                runOnUiThread(() -> callback.onFile(fileName, bytes));
+                try {
+                    byte[] bytes = readUri(uri);
+                    runOnUiThread(() -> callback.onFile(fileName, bytes));
+                } catch (Exception e) {
+                    runOnUiThread(() -> toast("Could not read " + fileName + ": " + e.getMessage()));
+                }
             }, "uv-file-read").start();
             return;
         }
