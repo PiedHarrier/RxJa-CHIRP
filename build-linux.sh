@@ -46,8 +46,8 @@ jar uf "$BUILD/base.apk" -C "$BUILD/dex" classes.dex
 "$BT/zipalign" -f -p 4 "$BUILD/base.apk" "$BUILD/aligned.apk"
 
 KS_FILE="${UVSTUDIO_KS_FILE:-$SCRIPT_DIR/keystore.jks}"
-KS_ALIAS="${UVSTUDIO_KS_ALIAS:-uvstudio}"
-KS_PASS="${UVSTUDIO_KS_PASS:-uvstudio}"
+KS_ALIAS="${UVSTUDIO_KS_ALIAS:-rajachirp}"
+KS_PASS="${UVSTUDIO_KS_PASS:-rxjchirp}"
 if [[ ! -f "$KS_FILE" ]]; then
   keytool -genkeypair -keystore "$KS_FILE" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 \
     -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" \
