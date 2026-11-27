@@ -220,12 +220,6 @@ final class MemoryScreen extends ToolScreen {
             TextView sub = Ui.body(app, detail);
             sub.setPadding(0, Ui.dp(app, 4), 0, 0);
             item.addView(sub);
-            if (c.comment != null && !c.comment.trim().isEmpty()) {
-                TextView comment = Ui.body(app, "Comment: " + c.comment.trim());
-                comment.setTextColor(Ui.MUTED);
-                comment.setPadding(0, Ui.dp(app, 3), 0, 0);
-                item.addView(comment);
-            }
             item.setOnClickListener(v -> editChannel(c.number));
             list.addView(item);
             shown++;
@@ -529,7 +523,10 @@ final class MemoryScreen extends ToolScreen {
     }
 
     private void importCsv() {
-         app.pickFile("*/*", new String[]{"text/csv", "application/csv", "application/vnd.ms-excel", "application/octet-stream"}, (name, bytes)-> {
+        // Some Android document providers label files created by older RxJa-Chirp
+        // versions as application/octet-stream. Accept any file here and let
+        // the CSV parser validate its contents instead of hiding valid exports.
+        app.pickFile("*/*", null, (name, bytes) -> {
             if (bytes == null) return;
             try {
                 List<Channel> parsed = parseCsv(decodeCsv(bytes));
