@@ -498,11 +498,15 @@ public class MainActivity extends Activity {
     }
 
     void saveFile(String name, byte[] bytes) {
+        saveFile(name, bytes, "application/octet-stream");
+    }
+
+    void saveFile(String name, byte[] bytes, String mimeType) {
         pendingSave = bytes;
         pendingSaveName = name;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/octet-stream");
+        intent.setType(mimeType == null || mimeType.trim().isEmpty() ? "application/octet-stream" : mimeType);
         intent.putExtra(Intent.EXTRA_TITLE, name);
         try {
             startActivityForResult(intent, REQ_SAVE);
