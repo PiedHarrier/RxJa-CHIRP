@@ -121,7 +121,7 @@ final class MemoryScreen extends ToolScreen {
         actions.addView(row5);
         rowButton(row5, "Load Japan frequency preset (299)", 0, v -> loadJapanPreset());
 
-        LinearLayout filterCard = section("SCAN LIST");
+        LinearLayout filterCard = section("CHANNEL LIST");
         TextView scanNamesToggle = Ui.body(app, "SCAN LIST NAMES  ▾");
         scanNamesToggle.setTextColor(Ui.ACCENT);
         scanNamesToggle.setPadding(0, Ui.dp(app, 4), 0, Ui.dp(app, 8));
@@ -233,7 +233,8 @@ final class MemoryScreen extends ToolScreen {
             if (n < 1 || n > 24) return "";
             String alias = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
                     .getString("scan_list_name_" + n, "").trim();
-            return "Scan List " + n + (alias.isEmpty() ? "" : " " + alias);
+            // Channel-list column: show only the list number and its optional 3-character name.
+            return String.valueOf(n) + (alias.isEmpty() ? "" : " " + alias);
         } catch (NumberFormatException e) { return ""; }
     }
 
@@ -281,7 +282,7 @@ final class MemoryScreen extends ToolScreen {
                 top.addView(ch, new LinearLayout.LayoutParams(Ui.dp(app, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
                 TextView empty = Ui.text(app, "空きチャンネル  ·  Empty", 14, Ui.MUTED, false);
                 top.addView(empty, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView add = Ui.text(app, "ADD  +", 11, Ui.ACCENT, true);
+                TextView add = Ui.text(app, "EDIT  ›", 11, Ui.ACCENT, true);
                 top.addView(add);
                 item.addView(top);
                 final int emptyNumber = number;
@@ -312,11 +313,19 @@ final class MemoryScreen extends ToolScreen {
             TextView edit = Ui.text(app, "EDIT  ›", 11, Ui.ACCENT, true);
             top.addView(edit);
             item.addView(top);
-            String detail = String.format(Locale.US, "%.5f MHz  ·  %s  ·  %.2f kHz step", c.frequency, c.mode, c.step);
+            String detail = String.format(Locale.US, "%.5f MHz  ·  %.2f kHz step", c.frequency, c.step);
             if (!c.tone.isEmpty()) detail += "  ·  RX tone " + c.rxTone;
             TextView sub = Ui.body(app, detail);
             sub.setPadding(0, Ui.dp(app, 4), 0, 0);
             item.addView(sub);
+            TextView modeCell = Ui.body(app, "MODE  " + c.mode + "  ▾");
+            modeCell.setTextColor(Ui.ACCENT);
+            modeCell.setPadding(Ui.dp(app, 8), Ui.dp(app, 7), Ui.dp(app, 8), Ui.dp(app, 7));
+            modeCell.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 7), Ui.LINE, 1));
+            LinearLayout.LayoutParams modeParams = Ui.matchWrap();
+            modeParams.topMargin = Ui.dp(app, 5);
+            item.addView(modeCell, modeParams);
+            modeCell.setOnClickListener(v -> selectChannelMode(c));
             String scanLabel = scanListDisplayName(c.scanList);
             if (!scanLabel.isEmpty()) {
                 TextView scanInfo = Ui.body(app, scanLabel);
@@ -512,6 +521,25 @@ final class MemoryScreen extends ToolScreen {
         editDialog(c, true);
     }
 
+    private void selectChannelMode(Channel channel) {
+        final String[] modes = RxJaMemoryMap.MODES;
+        int selected = 0;
+        for (int i = 0; i < modes.length; i++) {
+            if (modes[i].equalsIgnoreCase(channel.mode)) { selected = i; break; }
+        }
+        new AlertDialog.Builder(app)
+                .setTitle("Select Mode · Channel " + channel.number)
+                .setSingleChoiceItems(modes, selected, (dialog, which) -> {
+                    channel.mode = modes[which];
+                    channels.put(channel.number, channel);
+                    refreshList();
+                    app.toast("Channel " + channel.number + " mode: " + channel.mode);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void editChannel(int number) {
         Channel c = channels.get(number);
         if (c != null) editDialog(c.copy(), false);
@@ -533,14 +561,66 @@ final class MemoryScreen extends ToolScreen {
         return edit;
     }
 
+    private String formatStep(double value) {
+        if (Math.abs(value - Math.rint(value)) < 0.001) return String.format(Locale.US, "%.0f kHz", value);
+        return String.format(Locale.US, "%.2f kHz", value).replaceAll("0+ kHz$", " kHz").replaceAll("\\. kHz$", " kHz");
+    }
+
     private void editDialog(Channel c, boolean isNew) {
         ScrollView scroll = new ScrollView(app);
         LinearLayout form = Ui.column(app, Ui.dp(app, 16));
         scroll.addView(form, Ui.matchWrap());
         EditText name = field(form, "Name (Shift_JIS, max 10 bytes)", c.name, android.text.InputType.TYPE_CLASS_TEXT);
         EditText freq = field(form, "Frequency MHz", c.frequency == 0 ? "145.00000" : String.valueOf(c.frequency), android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        EditText mode = field(form, "Mode (FM / NFM / AM / NAM / USB)", c.mode, android.text.InputType.TYPE_CLASS_TEXT);
-        EditText step = field(form, "Step kHz", String.valueOf(c.step), android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        TextView modeTitle = Ui.body(app, "Mode（タップして選択）");
+        modeTitle.setPadding(0, Ui.dp(app, 7), 0, Ui.dp(app, 3));
+        form.addView(modeTitle);
+        final String[] selectedMode = {c.mode == null || c.mode.trim().isEmpty() ? "FM" : c.mode.trim().toUpperCase(Locale.ROOT)};
+        TextView mode = Ui.body(app, selectedMode[0] + "  ▾");
+        mode.setTextColor(Ui.TEXT);
+        mode.setTextSize(14);
+        mode.setPadding(Ui.dp(app, 12), Ui.dp(app, 12), Ui.dp(app, 12), Ui.dp(app, 12));
+        mode.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 8), Ui.LINE, 1));
+        form.addView(mode, Ui.matchWrap());
+        mode.setOnClickListener(v -> {
+            String[] options = RxJaMemoryMap.MODES;
+            int checked = 0;
+            for (int i = 0; i < options.length; i++) {
+                if (options[i].equalsIgnoreCase(selectedMode[0])) { checked = i; break; }
+            }
+            new AlertDialog.Builder(app).setTitle("Select Mode")
+                    .setSingleChoiceItems(options, checked, (dialog, which) -> {
+                        selectedMode[0] = options[which];
+                        mode.setText(selectedMode[0] + "  ▾");
+                        dialog.dismiss();
+                    }).setNegativeButton("Cancel", null).show();
+        });
+        TextView stepTitle = Ui.body(app, "Step（タップして選択）");
+        stepTitle.setPadding(0, Ui.dp(app, 7), 0, Ui.dp(app, 3));
+        form.addView(stepTitle);
+        final double[] stepValues = {5.0, 6.25, 8.33, 10.0, 12.5, 15.0,
+                20.0, 25.0, 30.0, 50.0, 100.0, 125.0, 150.0, 200.0, 500.0};
+        final String[] stepOptions = {"5 kHz", "6.25 kHz", "8.33 kHz", "10 kHz", "12.5 kHz", "15 kHz",
+                "20 kHz", "25 kHz", "30 kHz", "50 kHz", "100 kHz", "125 kHz", "150 kHz", "200 kHz", "500 kHz"};
+        final double[] selectedStep = {c.step > 0 ? c.step : 5.0};
+        TextView step = Ui.body(app, formatStep(selectedStep[0]) + "  ▾");
+        step.setTextColor(Ui.TEXT);
+        step.setTextSize(14);
+        step.setPadding(Ui.dp(app, 12), Ui.dp(app, 12), Ui.dp(app, 12), Ui.dp(app, 12));
+        step.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 8), Ui.LINE, 1));
+        form.addView(step, Ui.matchWrap());
+        step.setOnClickListener(v -> {
+            int checked = 0;
+            for (int i = 0; i < stepValues.length; i++) {
+                if (Math.abs(stepValues[i] - selectedStep[0]) < 0.01) { checked = i; break; }
+            }
+            new AlertDialog.Builder(app).setTitle("Select Step")
+                    .setSingleChoiceItems(stepOptions, checked, (dialog, which) -> {
+                        selectedStep[0] = stepValues[which];
+                        step.setText(stepOptions[which] + "  ▾");
+                        dialog.dismiss();
+                    }).setNegativeButton("Cancel", null).show();
+        });
         TextView scanTitle = Ui.body(app, "Scan List（タップして選択）");
         scanTitle.setPadding(0, Ui.dp(app, 7), 0, Ui.dp(app, 3));
         form.addView(scanTitle);
@@ -578,10 +658,9 @@ final class MemoryScreen extends ToolScreen {
                         validateJapaneseName(c.name);
                         c.frequency = Double.parseDouble(freq.getText().toString().trim());
                         if (c.frequency < 18 || c.frequency > 1300) throw new IllegalArgumentException("RxJa memory frequency must be between 18 and 1300 MHz.");
-                        c.mode = mode.getText().toString().trim().toUpperCase(Locale.ROOT);
-                        if (!(c.mode.equals("FM") || c.mode.equals("AM") || c.mode.equals("USB") || c.mode.equals("NFM") || c.mode.equals("NAM"))) throw new IllegalArgumentException("RxJa supports FM, NFM, AM, NAM and USB modes.");
-                        c.step = Double.parseDouble(step.getText().toString().trim());
-                        if (c.step <= 0 || c.step > 1000) throw new IllegalArgumentException("Invalid frequency step.");
+                        c.mode = selectedMode[0];
+                        if (!java.util.Arrays.asList(RxJaMemoryMap.MODES).contains(c.mode)) throw new IllegalArgumentException("Unsupported mode: " + c.mode);
+                        c.step = selectedStep[0];
                         c.scanList = selectedScan[0];
                         String toneText = rxTone.getText().toString().trim().toUpperCase(Locale.ROOT);
                         if (!toneText.equals(initialToneInput.toUpperCase(Locale.ROOT))) {
