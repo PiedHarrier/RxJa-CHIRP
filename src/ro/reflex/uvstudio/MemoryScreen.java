@@ -121,7 +121,8 @@ final class MemoryScreen extends ToolScreen {
         actions.addView(row5);
         rowButton(row5, "Load Japan frequency preset (299)", 0, v -> loadJapanPreset());
 
-        LinearLayout filterCard = section("CHANNEL LIST");
+        LinearLayout filterCard = section("SCAN LIST");
+        addScanListNames(filterCard);
         filter = new EditText(app);
         filter.setSingleLine(true);
         filter.setTextColor(Ui.TEXT);
