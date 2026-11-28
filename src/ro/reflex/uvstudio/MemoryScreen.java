@@ -279,6 +279,14 @@ final class MemoryScreen extends ToolScreen {
         });
     }
 
+    String scanLabel = scanListDisplayName(c.scanList);
+if (!scanLabel.isEmpty()) {
+    TextView scanInfo = Ui.body(app, scanLabel);
+    scanInfo.setTextColor(Ui.ACCENT);
+    scanInfo.setPadding(0, Ui.dp(app, 3), 0, 0);
+    item.addView(scanInfo);
+}
+    
     private void confirmWriteToRadio() {
         if (channels.isEmpty() && radioSnapshot == null) { app.toast("No channels to write."); return; }
         new AlertDialog.Builder(app).setTitle("Write memory channels to radio?")
