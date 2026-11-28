@@ -161,6 +161,7 @@ final class MemoryScreen extends ToolScreen {
         refreshList();
     }
 
+    private void addScanListNames(LinearLayout parent)
     private void refreshList() {
         if (list == null) return;
         list.removeAllViews();
