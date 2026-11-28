@@ -122,7 +122,24 @@ final class MemoryScreen extends ToolScreen {
         rowButton(row5, "Load Japan frequency preset (299)", 0, v -> loadJapanPreset());
 
         LinearLayout filterCard = section("SCAN LIST");
-        addScanListNames(filterCard);
+        TextView scanNamesToggle = Ui.body(app, "SCAN LIST NAMES  ▾");
+        scanNamesToggle.setTextColor(Ui.ACCENT);
+        scanNamesToggle.setPadding(0, Ui.dp(app, 4), 0, Ui.dp(app, 8));
+        filterCard.addView(scanNamesToggle);
+        LinearLayout scanNamesPanel = Ui.column(app, 0);
+        filterCard.addView(scanNamesPanel, Ui.matchWrap());
+        boolean showScanNames = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
+                .getBoolean("show_scan_list_names", false);
+        scanNamesPanel.setVisibility(showScanNames ? View.VISIBLE : View.GONE);
+        scanNamesToggle.setText(showScanNames ? "SCAN LIST NAMES  ▴" : "SCAN LIST NAMES  ▾");
+        addScanListNames(scanNamesPanel);
+        scanNamesToggle.setOnClickListener(v -> {
+            boolean visible = scanNamesPanel.getVisibility() != View.VISIBLE;
+            scanNamesPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
+            scanNamesToggle.setText(visible ? "SCAN LIST NAMES  ▴" : "SCAN LIST NAMES  ▾");
+            app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("show_scan_list_names", visible).apply();
+        });
         filter = new EditText(app);
         filter.setSingleLine(true);
         filter.setTextColor(Ui.TEXT);
@@ -161,7 +178,85 @@ final class MemoryScreen extends ToolScreen {
         refreshList();
     }
 
-    private void addScanListNames(LinearLayout parent)
+    /** Local display labels for scan lists. These labels are deliberately not part of CSV or radio data. */
+    private void addScanListNames(LinearLayout parent) {
+        android.content.SharedPreferences prefs = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE);
+        TextView help = Ui.body(app, "Scan List 1–24 names (3 alphanumeric characters). Local display only; not exported to CSV or written to the radio.");
+        help.setTextColor(Ui.MUTED);
+        help.setPadding(0, Ui.dp(app, 6), 0, Ui.dp(app, 6));
+        parent.addView(help);
+        for (int i = 1; i <= 24; i++) {
+            final int number = i;
+            LinearLayout line = Ui.row(app);
+            line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView label = Ui.body(app, "Scan List " + i);
+            line.addView(label, new LinearLayout.LayoutParams(Ui.dp(app, 105), ViewGroup.LayoutParams.WRAP_CONTENT));
+            EditText alias = new EditText(app);
+            alias.setSingleLine(true);
+            alias.setText(prefs.getString("scan_list_name_" + i, ""));
+            alias.setHint("ABC");
+            alias.setTextColor(Ui.TEXT);
+            alias.setHintTextColor(Ui.MUTED);
+            alias.setTextSize(14);
+            alias.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            alias.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3), (source, start, end, dest, dstart, dend) -> {
+                StringBuilder clean = new StringBuilder();
+                for (int j = start; j < end; j++) {
+                    char ch = Character.toUpperCase(source.charAt(j));
+                    if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) clean.append(ch);
+                }
+                return clean.toString();
+            }});
+            alias.setPadding(Ui.dp(app, 9), Ui.dp(app, 5), Ui.dp(app, 9), Ui.dp(app, 5));
+            alias.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 7), Ui.LINE, 1));
+            line.addView(alias, new LinearLayout.LayoutParams(Ui.dp(app, 76), Ui.dp(app, 40)));
+            alias.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    prefs.edit().putString("scan_list_name_" + number, s.toString()).apply();
+                    refreshList();
+                }
+                @Override public void afterTextChanged(Editable e) { }
+            });
+            LinearLayout.LayoutParams lp = Ui.matchWrap();
+            lp.bottomMargin = Ui.dp(app, 4);
+            parent.addView(line, lp);
+        }
+    }
+
+    private String scanListDisplayName(String value) {
+        if (value == null) return "";
+        String scan = value.trim().toUpperCase(Locale.ROOT);
+        if (scan.isEmpty() || scan.equals("OFF") || scan.equals("0") || scan.equals("ALL")) return "";
+        try {
+            int n = Integer.parseInt(scan);
+            if (n < 1 || n > 24) return "";
+            String alias = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
+                    .getString("scan_list_name_" + n, "").trim();
+            return "Scan List " + n + (alias.isEmpty() ? "" : " " + alias);
+        } catch (NumberFormatException e) { return ""; }
+    }
+
+    private String normalizeScanList(String value) {
+        if (value == null || value.trim().isEmpty()) return "OFF";
+        String scan = value.trim().toUpperCase(Locale.ROOT);
+        return scan.equals("0") ? "OFF" : scan;
+    }
+
+    private int parseScanListNumber(String value) {
+        String scan = normalizeScanList(value);
+        if (scan.equals("OFF")) return 0;
+        if (scan.equals("ALL")) return 25;
+        try { int n = Integer.parseInt(scan); return n >= 1 && n <= 24 ? n : 0; }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    private String scanListOptionLabel(int number) {
+        if (number == 0) return "OFF";
+        if (number == 25) return "ALL";
+        return scanListDisplayName(String.valueOf(number));
+    }
+
     private void refreshList() {
         if (list == null) return;
         list.removeAllViews();
@@ -222,6 +317,13 @@ final class MemoryScreen extends ToolScreen {
             TextView sub = Ui.body(app, detail);
             sub.setPadding(0, Ui.dp(app, 4), 0, 0);
             item.addView(sub);
+            String scanLabel = scanListDisplayName(c.scanList);
+            if (!scanLabel.isEmpty()) {
+                TextView scanInfo = Ui.body(app, scanLabel);
+                scanInfo.setTextColor(Ui.ACCENT);
+                scanInfo.setPadding(0, Ui.dp(app, 3), 0, 0);
+                item.addView(scanInfo);
+            }
             item.setOnClickListener(v -> editChannel(c.number));
             list.addView(item);
             shown++;
@@ -279,14 +381,6 @@ final class MemoryScreen extends ToolScreen {
         });
     }
 
-    String scanLabel = scanListDisplayName(c.scanList);
-if (!scanLabel.isEmpty()) {
-    TextView scanInfo = Ui.body(app, scanLabel);
-    scanInfo.setTextColor(Ui.ACCENT);
-    scanInfo.setPadding(0, Ui.dp(app, 3), 0, 0);
-    item.addView(scanInfo);
-}
-    
     private void confirmWriteToRadio() {
         if (channels.isEmpty() && radioSnapshot == null) { app.toast("No channels to write."); return; }
         new AlertDialog.Builder(app).setTitle("Write memory channels to radio?")
@@ -447,7 +541,29 @@ if (!scanLabel.isEmpty()) {
         EditText freq = field(form, "Frequency MHz", c.frequency == 0 ? "145.00000" : String.valueOf(c.frequency), android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         EditText mode = field(form, "Mode (FM / NFM / AM / NAM / USB)", c.mode, android.text.InputType.TYPE_CLASS_TEXT);
         EditText step = field(form, "Step kHz", String.valueOf(c.step), android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        EditText scan = field(form, "Scan list (OFF, ALL, or 01–24)", c.scanList, android.text.InputType.TYPE_CLASS_TEXT);
+        TextView scanTitle = Ui.body(app, "Scan List（タップして選択）");
+        scanTitle.setPadding(0, Ui.dp(app, 7), 0, Ui.dp(app, 3));
+        form.addView(scanTitle);
+        final String[] selectedScan = {normalizeScanList(c.scanList)};
+        TextView scan = Ui.body(app, scanListOptionLabel(parseScanListNumber(selectedScan[0])));
+        scan.setTextColor(Ui.TEXT);
+        scan.setTextSize(14);
+        scan.setPadding(Ui.dp(app, 12), Ui.dp(app, 12), Ui.dp(app, 12), Ui.dp(app, 12));
+        scan.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 8), Ui.LINE, 1));
+        form.addView(scan, Ui.matchWrap());
+        scan.setOnClickListener(v -> {
+            String[] options = new String[26];
+            options[0] = "OFF";
+            for (int i = 1; i <= 24; i++) options[i] = scanListOptionLabel(i);
+            options[25] = "ALL";
+            int checked = parseScanListNumber(selectedScan[0]);
+            new AlertDialog.Builder(app).setTitle("Select Scan List")
+                    .setSingleChoiceItems(options, checked < 0 ? 0 : checked, (dialog, which) -> {
+                        selectedScan[0] = which == 0 ? "OFF" : which == 25 ? "ALL" : String.valueOf(which);
+                        scan.setText(options[which]);
+                        dialog.dismiss();
+                    }).setNegativeButton("Cancel", null).show();
+        });
         String initialToneInput = "Tone".equals(c.tone) ? String.valueOf(c.rxTone)
                 : "DTCS".equals(c.tone) ? "D" + c.dtcs + c.polarity.substring(Math.min(1,c.polarity.length())) : "";
         EditText rxTone = field(form, "RX tone (CTCSS Hz, DCS e.g. D023N, blank = none)", initialToneInput, android.text.InputType.TYPE_CLASS_TEXT);
@@ -466,7 +582,7 @@ if (!scanLabel.isEmpty()) {
                         if (!(c.mode.equals("FM") || c.mode.equals("AM") || c.mode.equals("USB") || c.mode.equals("NFM") || c.mode.equals("NAM"))) throw new IllegalArgumentException("RxJa supports FM, NFM, AM, NAM and USB modes.");
                         c.step = Double.parseDouble(step.getText().toString().trim());
                         if (c.step <= 0 || c.step > 1000) throw new IllegalArgumentException("Invalid frequency step.");
-                        c.scanList = scan.getText().toString().trim();
+                        c.scanList = selectedScan[0];
                         String toneText = rxTone.getText().toString().trim().toUpperCase(Locale.ROOT);
                         if (!toneText.equals(initialToneInput.toUpperCase(Locale.ROOT))) {
                             c.chirpCsv=false;
