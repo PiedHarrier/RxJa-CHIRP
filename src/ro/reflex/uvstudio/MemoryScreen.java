@@ -85,8 +85,33 @@ final class MemoryScreen extends ToolScreen {
     }
 
     MemoryScreen(MainActivity app, RadioLink link) {
-        super(app, link, "Memory channels · RxJa",
-                "Read, edit and write the 1,024 RxJa memory channels. CHIRP-compatible CSV is supported.");
+        super(app, link, "メモリーチャンネル · RxJa",
+                "RxJaのメモリーチャンネル1,024件を読み込み・編集・書き込みできます。CHIRP互換CSVに対応しています。");
+        loadAutoSavedChannels();
+    }
+
+    // チャンネル一覧は端末内に自動保存。無線機への書き込みとは独立。
+    private static final String PREF_CHANNELS = "rxja_memory_autosave_csv";
+
+    private void loadAutoSavedChannels() {
+        String saved = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
+                .getString(PREF_CHANNELS, "");
+        if (saved == null || saved.trim().isEmpty()) return;
+        try {
+            for (Channel c : parseCsv(saved)) channels.put(c.number, c);
+        } catch (Exception e) {
+            app.toast("自動保存データを読み込めませんでした。CSVバックアップをご確認ください。");
+        }
+    }
+
+    private void saveAutoSavedChannels() {
+        try {
+            String data = buildChannelsCsv();
+            app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
+                    .edit().putString(PREF_CHANNELS, data).apply();
+        } catch (Exception e) {
+            app.toast("チャンネル一覧の自動保存に失敗しました：" + e.getMessage());
+        }
     }
 
     @Override
@@ -97,32 +122,32 @@ final class MemoryScreen extends ToolScreen {
         warningText.setTextColor(Ui.WARN);
         warning.addView(warningText);
 
-        LinearLayout actions = section("CHANNEL DATA");
+        LinearLayout actions = section("チャンネルデータ");
         LinearLayout row1 = Ui.row(app);
         actions.addView(row1);
-        rowButton(row1, "Read radio", 1, v -> readFromRadio());
-        rowButton(row1, "Write radio", 2, v -> confirmWriteToRadio());
+        rowButton(row1, "無線機から読み込み", 1, v -> readFromRadio());
+        rowButton(row1, "無線機へ書き込み", 2, v -> confirmWriteToRadio());
         LinearLayout row2 = Ui.row(app);
         row2.setPadding(0, Ui.dp(app, 8), 0, 0);
         actions.addView(row2);
-        rowButton(row2, "Import CSV", 0, v -> importCsv());
-        rowButton(row2, "Export CSV", 1, v -> exportCsv());
+        rowButton(row2, "CSV読み込み", 0, v -> importCsv());
+        rowButton(row2, "CSVを書き出す", 1, v -> exportCsv());
         LinearLayout row3 = Ui.row(app);
         row3.setPadding(0, Ui.dp(app, 8), 0, 0);
         actions.addView(row3);
-        rowButton(row3, "Add channel", 0, v -> addChannel());
-        rowButton(row3, "Clear all", 2, v -> clearAll());
+        rowButton(row3, "チャンネル追加", 0, v -> addChannel());
+        rowButton(row3, "すべて消去", 2, v -> clearAll());
         LinearLayout row4 = Ui.row(app);
         row4.setPadding(0, Ui.dp(app, 8), 0, 0);
         actions.addView(row4);
-        rowButton(row4, "Export last radio backup", 3, v -> exportBackup());
+        rowButton(row4, "前回の無線機バックアップを書き出す", 3, v -> exportBackup());
         LinearLayout row5 = Ui.row(app);
         row5.setPadding(0, Ui.dp(app, 8), 0, 0);
         actions.addView(row5);
-        rowButton(row5, "Load Japan frequency preset (299)", 0, v -> loadJapanPreset());
+        rowButton(row5, "メモリーチャンネルプリセットを選択", 0, v -> chooseMemoryPreset());
 
-        LinearLayout filterCard = section("CHANNEL LIST");
-        TextView scanNamesToggle = Ui.body(app, "SCAN LIST NAMES  ▾");
+        LinearLayout filterCard = section("チャンネル一覧");
+        TextView scanNamesToggle = Ui.body(app, "スキャンリスト名  ▾");
         scanNamesToggle.setTextColor(Ui.ACCENT);
         scanNamesToggle.setPadding(0, Ui.dp(app, 4), 0, Ui.dp(app, 8));
         filterCard.addView(scanNamesToggle);
@@ -131,12 +156,12 @@ final class MemoryScreen extends ToolScreen {
         boolean showScanNames = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
                 .getBoolean("show_scan_list_names", false);
         scanNamesPanel.setVisibility(showScanNames ? View.VISIBLE : View.GONE);
-        scanNamesToggle.setText(showScanNames ? "SCAN LIST NAMES  ▴" : "SCAN LIST NAMES  ▾");
+        scanNamesToggle.setText(showScanNames ? "スキャンリスト名  ▴" : "スキャンリスト名  ▾");
         addScanListNames(scanNamesPanel);
         scanNamesToggle.setOnClickListener(v -> {
             boolean visible = scanNamesPanel.getVisibility() != View.VISIBLE;
             scanNamesPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
-            scanNamesToggle.setText(visible ? "SCAN LIST NAMES  ▴" : "SCAN LIST NAMES  ▾");
+            scanNamesToggle.setText(visible ? "スキャンリスト名  ▴" : "スキャンリスト名  ▾");
             app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
                     .edit().putBoolean("show_scan_list_names", visible).apply();
         });
@@ -144,18 +169,18 @@ final class MemoryScreen extends ToolScreen {
         filter.setSingleLine(true);
         filter.setTextColor(Ui.TEXT);
         filter.setHintTextColor(Ui.MUTED);
-        filter.setHint("Filter by channel, name or frequency");
+        filter.setHint("名前・周波数で絞り込み");
         filter.setTextSize(14);
         filter.setPadding(Ui.dp(app, 10), Ui.dp(app, 9), Ui.dp(app, 10), Ui.dp(app, 9));
         filter.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 9), Ui.LINE, 1));
         filterCard.addView(filter, Ui.matchWrap());
-        count = Ui.body(app, "0 / 1024 channels");
+        count = Ui.body(app, "0 / 1024 チャンネル");
         count.setPadding(0, Ui.dp(app, 8), 0, Ui.dp(app, 6));
         filterCard.addView(count);
         showEmpty = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
                 .getBoolean("show_empty_memory_channels", false);
         showEmptyChannels = new CheckBox(app);
-        showEmptyChannels.setText("Show empty channels / 空きチャンネルを表示");
+        showEmptyChannels.setText("空きチャンネルを表示");
         showEmptyChannels.setTextColor(Ui.TEXT);
         showEmptyChannels.setTextSize(14);
         showEmptyChannels.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
@@ -174,54 +199,141 @@ final class MemoryScreen extends ToolScreen {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { refreshList(); }
             @Override public void afterTextChanged(Editable s) { }
         });
-        note("RxJa channel names are stored by the radio as Shift_JIS, up to 10 bytes (normally 5 full-width Japanese characters). CSV files are UTF-8. Comments are kept in CSV only.");
+        note("チャンネル名は無線機にShift_JIS形式（最大10バイト、通常は全角5文字）で保存されます。CSVはUTF-8形式です。コメントはCSV内のみ保存されます。");
         refreshList();
     }
 
-    /** Local display labels for scan lists. These labels are deliberately not part of CSV or radio data. */
+    /** Local scan-list labels. Names are unlimited, Unicode/Japanese-capable, and never written to CSV/radio. */
+    private static final String PROFILE_RXJA = "rxja";
+    private static final String PROFILE_AIRBAND = "airband";
+    private static final String[] RXJA_SCAN_LIST_NAMES = {
+            "", "AIR", "SEA", "RAL", "SAT", "PUB", "BC", "CB", "TKK", "HAM"
+    };
+    private static final String[] AIRBAND_SCAN_LIST_NAMES = {
+            "", "北海道空港", "東北空港", "関東空港", "東海・北陸空港", "近畿空港",
+            "中国・四国空港", "九州空港", "沖縄空港", "自衛隊基地", "陸海自衛隊基地",
+            "米軍基地", "札幌コントロール", "東京コントロール", "福岡コントロール",
+            "神戸コントロール", "予備16", "予備17", "予備18", "予備19", "予備20",
+            "予備21", "予備22", "予備23", "予備24"
+    };
+
+    private String getScanListProfile(android.content.SharedPreferences prefs) {
+        String profile = prefs.getString("scan_list_name_profile", PROFILE_RXJA);
+        return PROFILE_AIRBAND.equals(profile) ? PROFILE_AIRBAND : PROFILE_RXJA;
+    }
+
+    private String defaultScanListName(String profile, int number) {
+        if (number < 1 || number > 24) return "";
+        if (PROFILE_AIRBAND.equals(profile)) return AIRBAND_SCAN_LIST_NAMES[number];
+        return number < RXJA_SCAN_LIST_NAMES.length ? RXJA_SCAN_LIST_NAMES[number] : "";
+    }
+
+    private String getScanListName(android.content.SharedPreferences prefs, int number) {
+        String profile = getScanListProfile(prefs);
+        String key = "scan_list_name_" + profile + "_" + number;
+        String value = prefs.getString(key, null);
+        // Migrate older user-edited labels into the RxJa profile without losing them.
+        if (value == null && PROFILE_RXJA.equals(profile)) {
+            value = prefs.getString("scan_list_name_" + number, null);
+        }
+        return value == null ? defaultScanListName(profile, number) : value;
+    }
+
+    /** Profile selector, editable local labels, and clear action; labels never enter CSV or radio data. */
     private void addScanListNames(LinearLayout parent) {
         android.content.SharedPreferences prefs = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE);
-        TextView help = Ui.body(app, "Scan List 1–24 names (3 alphanumeric characters). Local display only; not exported to CSV or written to the radio.");
+        TextView help = Ui.body(app, "表示するスキャンリスト名のセットを選択できます。名称は日本語対応・文字数制限なしで編集でき、アプリ内だけに保存されます。「リスト名消去」で両方のセットの名前を空欄にできます。CSVや無線機のデータには書き込みません。");
         help.setTextColor(Ui.MUTED);
-        help.setPadding(0, Ui.dp(app, 6), 0, Ui.dp(app, 6));
+        help.setPadding(0, Ui.dp(app, 6), 0, Ui.dp(app, 8));
         parent.addView(help);
-        for (int i = 1; i <= 24; i++) {
-            final int number = i;
-            LinearLayout line = Ui.row(app);
-            line.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            TextView label = Ui.body(app, "Scan List " + i);
-            line.addView(label, new LinearLayout.LayoutParams(Ui.dp(app, 105), ViewGroup.LayoutParams.WRAP_CONTENT));
-            EditText alias = new EditText(app);
-            alias.setSingleLine(true);
-            alias.setText(prefs.getString("scan_list_name_" + i, ""));
-            alias.setHint("ABC");
-            alias.setTextColor(Ui.TEXT);
-            alias.setHintTextColor(Ui.MUTED);
-            alias.setTextSize(14);
-            alias.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            alias.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3), (source, start, end, dest, dstart, dend) -> {
-                StringBuilder clean = new StringBuilder();
-                for (int j = start; j < end; j++) {
-                    char ch = Character.toUpperCase(source.charAt(j));
-                    if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) clean.append(ch);
-                }
-                return clean.toString();
-            }});
-            alias.setPadding(Ui.dp(app, 9), Ui.dp(app, 5), Ui.dp(app, 9), Ui.dp(app, 5));
-            alias.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 7), Ui.LINE, 1));
-            line.addView(alias, new LinearLayout.LayoutParams(Ui.dp(app, 76), Ui.dp(app, 40)));
-            alias.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    prefs.edit().putString("scan_list_name_" + number, s.toString()).apply();
+
+        LinearLayout profiles = Ui.row(app);
+        profiles.setPadding(0, 0, 0, Ui.dp(app, 8));
+        parent.addView(profiles);
+        TextView rxjaButton = Ui.text(app, "RxJaバンドル", 13, Ui.ACCENT, true);
+        TextView airbandButton = Ui.text(app, "エアバンド特化", 13, Ui.ACCENT, true);
+        rxjaButton.setGravity(android.view.Gravity.CENTER);
+        airbandButton.setGravity(android.view.Gravity.CENTER);
+        rxjaButton.setPadding(Ui.dp(app, 10), Ui.dp(app, 9), Ui.dp(app, 10), Ui.dp(app, 9));
+        airbandButton.setPadding(Ui.dp(app, 10), Ui.dp(app, 9), Ui.dp(app, 10), Ui.dp(app, 9));
+        profiles.addView(rxjaButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        profiles.addView(airbandButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView clearNamesButton = Ui.text(app, "リスト名消去", 13, Ui.DANGER, true);
+        clearNamesButton.setGravity(android.view.Gravity.CENTER);
+        clearNamesButton.setPadding(Ui.dp(app, 12), Ui.dp(app, 9), Ui.dp(app, 12), Ui.dp(app, 9));
+        clearNamesButton.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 8), Ui.LINE, 1));
+        LinearLayout.LayoutParams clearButtonParams = Ui.matchWrap();
+        clearButtonParams.bottomMargin = Ui.dp(app, 8);
+        parent.addView(clearNamesButton, clearButtonParams);
+
+        LinearLayout names = Ui.column(app, 0);
+        parent.addView(names, Ui.matchWrap());
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            String profile = getScanListProfile(prefs);
+            rxjaButton.setBackground(Ui.rounded(PROFILE_RXJA.equals(profile) ? Ui.CARD : Ui.BG, Ui.dp(app, 8), PROFILE_RXJA.equals(profile) ? Ui.ACCENT : Ui.LINE, 1));
+            airbandButton.setBackground(Ui.rounded(PROFILE_AIRBAND.equals(profile) ? Ui.CARD : Ui.BG, Ui.dp(app, 8), PROFILE_AIRBAND.equals(profile) ? Ui.ACCENT : Ui.LINE, 1));
+            names.removeAllViews();
+            for (int i = 1; i <= 24; i++) {
+                final int number = i;
+                LinearLayout line = Ui.row(app);
+                line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                TextView label = Ui.body(app, String.valueOf(i));
+                line.addView(label, new LinearLayout.LayoutParams(Ui.dp(app, 34), ViewGroup.LayoutParams.WRAP_CONTENT));
+                EditText alias = new EditText(app);
+                alias.setSingleLine(false);
+                alias.setMinLines(1);
+                alias.setMaxLines(3);
+                alias.setText(getScanListName(prefs, i));
+                alias.setHint(PROFILE_AIRBAND.equals(profile) ? "スキャンリスト名" : "名前を入力");
+                alias.setTextColor(Ui.TEXT);
+                alias.setHintTextColor(Ui.MUTED);
+                alias.setTextSize(14);
+                alias.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                alias.setPadding(Ui.dp(app, 9), Ui.dp(app, 5), Ui.dp(app, 9), Ui.dp(app, 5));
+                alias.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 7), Ui.LINE, 1));
+                line.addView(alias, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                alias.addTextChangedListener(new TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                    @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                        prefs.edit().putString("scan_list_name_" + profile + "_" + number, s.toString()).apply();
+                        refreshList();
+                    }
+                    @Override public void afterTextChanged(Editable e) { }
+                });
+                LinearLayout.LayoutParams lp = Ui.matchWrap();
+                lp.bottomMargin = Ui.dp(app, 4);
+                names.addView(line, lp);
+            }
+        };
+        rxjaButton.setOnClickListener(v -> {
+            prefs.edit().putString("scan_list_name_profile", PROFILE_RXJA).apply();
+            render[0].run(); refreshList();
+        });
+        airbandButton.setOnClickListener(v -> {
+            prefs.edit().putString("scan_list_name_profile", PROFILE_AIRBAND).apply();
+            render[0].run(); refreshList();
+        });
+        clearNamesButton.setOnClickListener(v -> new AlertDialog.Builder(app)
+                .setTitle("スキャンリスト名を消去しますか？")
+                .setMessage("編集したスキャンリスト名だけを消去し、RxJaバンドル／エアバンド特化のプリセット既定名に戻します。プリセットCSVとチャンネルデータは変更されません。消去後も名前は再編集できます。")
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("編集名を消去", (dialog, which) -> {
+                    android.content.SharedPreferences.Editor editor = prefs.edit();
+                    for (int i = 1; i <= 24; i++) {
+                        // Remove only user overrides. Missing keys fall back to bundled preset defaults.
+                        editor.remove("scan_list_name_" + PROFILE_RXJA + "_" + i);
+                        editor.remove("scan_list_name_" + PROFILE_AIRBAND + "_" + i);
+                        editor.remove("scan_list_name_" + i);
+                    }
+                    editor.apply();
+                    render[0].run();
                     refreshList();
-                }
-                @Override public void afterTextChanged(Editable e) { }
-            });
-            LinearLayout.LayoutParams lp = Ui.matchWrap();
-            lp.bottomMargin = Ui.dp(app, 4);
-            parent.addView(line, lp);
-        }
+                    app.toast("編集した名前を消去し、プリセット既定名に戻しました。");
+                })
+                .show());
+        render[0].run();
     }
 
     private String scanListDisplayName(String value) {
@@ -231,9 +343,9 @@ final class MemoryScreen extends ToolScreen {
         try {
             int n = Integer.parseInt(scan);
             if (n < 1 || n > 24) return "";
-            String alias = app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
-                    .getString("scan_list_name_" + n, "").trim();
-            // Channel-list column: show only the list number and its optional 3-character name.
+            String alias = getScanListName(
+                    app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE), n);
+            // Channel-list column: show the list number and its optional custom name.
             return String.valueOf(n) + (alias.isEmpty() ? "" : " " + alias);
         } catch (NumberFormatException e) { return ""; }
     }
@@ -253,12 +365,14 @@ final class MemoryScreen extends ToolScreen {
     }
 
     private String scanListOptionLabel(int number) {
-        if (number == 0) return "OFF";
-        if (number == 25) return "ALL";
+        // ALL is no longer offered in the app selector. Legacy radio/CSV values
+        // are displayed as OFF until the user explicitly selects a list.
+        if (number <= 0 || number > 24) return "OFF";
         return scanListDisplayName(String.valueOf(number));
     }
 
     private void refreshList() {
+        saveAutoSavedChannels();
         if (list == null) return;
         list.removeAllViews();
         String q = filter == null ? "" : filter.getText().toString().trim().toLowerCase(Locale.ROOT);
@@ -277,27 +391,36 @@ final class MemoryScreen extends ToolScreen {
                 p.bottomMargin = Ui.dp(app, 7);
                 item.setLayoutParams(p);
                 LinearLayout top = Ui.row(app);
-                TextView ch = Ui.text(app, String.format(Locale.US, "%04d", number), 12, Ui.MUTED, true);
+                TextView ch = Ui.text(app, String.format(Locale.US, "%04d", number), 12, Ui.TEXT, true);
                 ch.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+                // 番号表示は閲覧専用。タップしても追加画面を開かない。
+                ch.setOnClickListener(v -> { /* 表示専用 */ });
                 top.addView(ch, new LinearLayout.LayoutParams(Ui.dp(app, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
-                TextView empty = Ui.text(app, "空きチャンネル  ·  Empty", 14, Ui.MUTED, false);
+                TextView empty = Ui.text(app, "空きチャンネル", 14, Ui.TEXT, false);
                 top.addView(empty, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView add = Ui.text(app, "EDIT  ›", 11, Ui.ACCENT, true);
-                top.addView(add);
-                item.addView(top);
+                TextView add = Ui.text(app, "編集  ›", 11, Ui.ACCENT, true);
                 final int emptyNumber = number;
-                item.setOnClickListener(v -> {
+                add.setOnClickListener(v -> {
                     Channel newChannel = new Channel();
                     newChannel.number = emptyNumber;
                     editDialog(newChannel, true);
                 });
+                top.addView(add);
+                item.addView(top);
+                // カード全体は表示専用。編集は「編集 ›」からのみ行う。
+                item.setOnClickListener(null);
+                item.setClickable(false);
                 list.addView(item);
                 shown++;
                 emptyShown++;
                 continue;
             }
 
-            String searchable = (c.number + " " + c.name + " " + c.frequency + " " + c.mode).toLowerCase(Locale.ROOT);
+            // 絞り込み対象はチャンネル名・周波数のみ。
+            // チャンネル番号、モード、スキャンリスト番号・表示名は対象外。
+            String searchable = ((c.name == null ? "" : c.name) + " "
+                    + String.format(Locale.US, "%.5f", c.frequency))
+                    .toLowerCase(Locale.ROOT);
             if (!q.isEmpty() && !searchable.contains(q)) continue;
             LinearLayout item = Ui.card(app);
             item.setPadding(Ui.dp(app, 11), Ui.dp(app, 9), Ui.dp(app, 11), Ui.dp(app, 9));
@@ -305,45 +428,95 @@ final class MemoryScreen extends ToolScreen {
             p.bottomMargin = Ui.dp(app, 7);
             item.setLayoutParams(p);
             LinearLayout top = Ui.row(app);
-            TextView ch = Ui.text(app, String.format(Locale.US, "%04d", c.number), 12, Ui.ACCENT, true);
+            TextView ch = Ui.text(app, String.format(Locale.US, "%04d", c.number), 12, Ui.TEXT, true);
             ch.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+            // チャンネル番号のタップでは親カードの編集画面を開かない。
+            ch.setOnClickListener(v -> { /* 表示専用 */ });
             top.addView(ch, new LinearLayout.LayoutParams(Ui.dp(app, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
-            TextView name = Ui.text(app, c.name.isEmpty() ? "(no name)" : c.name, 14, Ui.TEXT, true);
+            TextView name = Ui.text(app, c.name.isEmpty() ? "（名前なし）" : c.name, 14, Ui.TEXT, true);
+            // 名前のタップでは親カードの編集画面を開かない。
+            name.setOnClickListener(v -> { /* 表示専用 */ });
             top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView edit = Ui.text(app, "EDIT  ›", 11, Ui.ACCENT, true);
+            TextView edit = Ui.text(app, "編集  ›", 11, Ui.ACCENT, true);
+            edit.setOnClickListener(v -> editChannel(c.number));
             top.addView(edit);
             item.addView(top);
-            String detail = String.format(Locale.US, "%.5f MHz  ·  %.2f kHz step", c.frequency, c.step);
-            if (!c.tone.isEmpty()) detail += "  ·  RX tone " + c.rxTone;
-            TextView sub = Ui.body(app, detail);
-            sub.setPadding(0, Ui.dp(app, 4), 0, 0);
-            item.addView(sub);
-            TextView modeCell = Ui.body(app, "MODE  " + c.mode + "  ▾");
-            modeCell.setTextColor(Ui.ACCENT);
+            // 情報を1項目ずつ改行して表示し、一覧を読みやすくする。
+            TextView frequencyInfo = Ui.body(app,
+                    String.format(Locale.US, "周波数：%.5f MHz", c.frequency));
+            frequencyInfo.setTextColor(Ui.TEXT);
+            frequencyInfo.setPadding(0, Ui.dp(app, 4), 0, 0);
+            item.addView(frequencyInfo);
+
+            TextView stepInfo = Ui.body(app,
+                    String.format(Locale.US, "ステップ：%.2f kHz", c.step));
+            stepInfo.setTextColor(Ui.TEXT);
+            stepInfo.setPadding(0, Ui.dp(app, 2), 0, 0);
+            item.addView(stepInfo);
+
+            if (Math.abs(c.offset) > 0.000001 || (c.duplex != null && !c.duplex.isEmpty())) {
+                String offsetText = "オフセット：" + (c.duplex == null ? "" : c.duplex);
+                if (Math.abs(c.offset) > 0.000001) {
+                    offsetText += String.format(Locale.US, " %.5f MHz", c.offset);
+                }
+                TextView offsetInfo = Ui.body(app, offsetText);
+                offsetInfo.setTextColor(Ui.TEXT);
+                offsetInfo.setPadding(0, Ui.dp(app, 2), 0, 0);
+                item.addView(offsetInfo);
+            }
+
+            if (c.tone != null && !c.tone.isEmpty()) {
+                TextView toneInfo = Ui.body(app, "受信トーン：" + c.tone + " " + c.rxTone);
+                toneInfo.setTextColor(Ui.TEXT);
+                toneInfo.setPadding(0, Ui.dp(app, 2), 0, 0);
+                item.addView(toneInfo);
+            }
+
+            TextView modeCell = Ui.body(app, "モード：" + c.mode);
+            modeCell.setTextColor(Ui.TEXT);
             modeCell.setPadding(Ui.dp(app, 8), Ui.dp(app, 7), Ui.dp(app, 8), Ui.dp(app, 7));
             modeCell.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 7), Ui.LINE, 1));
+            // モード表示部分は閲覧専用。
+            modeCell.setOnClickListener(v -> { /* 表示専用 */ });
             LinearLayout.LayoutParams modeParams = Ui.matchWrap();
             modeParams.topMargin = Ui.dp(app, 5);
             item.addView(modeCell, modeParams);
-            modeCell.setOnClickListener(v -> selectChannelMode(c));
+
             String scanLabel = scanListDisplayName(c.scanList);
             if (!scanLabel.isEmpty()) {
-                TextView scanInfo = Ui.body(app, scanLabel);
-                scanInfo.setTextColor(Ui.ACCENT);
+                TextView scanInfo = Ui.body(app, "スキャンリスト：" + scanLabel);
+                // スキャンリスト表示は閲覧専用。
+                scanInfo.setOnClickListener(v -> { /* 表示専用 */ });
+                scanInfo.setTextColor(Ui.TEXT);
                 scanInfo.setPadding(0, Ui.dp(app, 3), 0, 0);
                 item.addView(scanInfo);
             }
-            item.setOnClickListener(v -> editChannel(c.number));
+
+            // コメントはCSVから読み込んだ内容を一覧にも表示する。
+            if (c.comment != null && !c.comment.trim().isEmpty()) {
+                TextView commentInfo = Ui.body(app, "コメント：\n" + c.comment.trim());
+                commentInfo.setTextColor(Ui.TEXT);
+                commentInfo.setSingleLine(false);
+                commentInfo.setMaxLines(Integer.MAX_VALUE);
+                commentInfo.setPadding(Ui.dp(app, 8), Ui.dp(app, 6), Ui.dp(app, 8), Ui.dp(app, 6));
+                commentInfo.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 6), Ui.LINE, 1));
+                LinearLayout.LayoutParams commentParams = Ui.matchWrap();
+                commentParams.topMargin = Ui.dp(app, 5);
+                item.addView(commentInfo, commentParams);
+            }
+            // カード全体は表示専用。編集は「編集 ›」からのみ行う。
+            item.setOnClickListener(null);
+            item.setClickable(false);
             list.addView(item);
             shown++;
             occupiedShown++;
         }
-        count.setText(occupiedShown + " occupied · " + emptyShown + " empty shown · "
-                + channels.size() + " / " + CHANNEL_COUNT + " channels used");
+        count.setText(occupiedShown + " 使用中 · " + emptyShown + " 空き表示 · "
+                + channels.size() + " / " + CHANNEL_COUNT + " チャンネル使用");
         if (shown == 0) {
             TextView empty = Ui.body(app, channels.isEmpty()
-                    ? "No channels yet. Import a CHIRP CSV file or add a channel."
-                    : "No channels match this filter.");
+                    ? "チャンネルがありません。CHIRPのCSVを読み込むか、チャンネルを追加してください。"
+                    : "条件に一致するチャンネルがありません。");
             empty.setPadding(Ui.dp(app, 8), Ui.dp(app, 16), Ui.dp(app, 8), Ui.dp(app, 16));
             list.addView(empty);
         }
@@ -362,9 +535,9 @@ final class MemoryScreen extends ToolScreen {
 
     private void readFromRadio() {
         if (!channels.isEmpty() || radioSnapshot != null) {
-            new AlertDialog.Builder(app).setTitle("Read radio memory?")
-                    .setMessage("The current local channel list and any unsaved edits will be replaced by the radio contents.")
-                    .setNegativeButton("Cancel", null).setPositiveButton("Continue", (d,w) -> startRead()).show();
+            new AlertDialog.Builder(app).setTitle("無線機のメモリーを読み込みますか？")
+                    .setMessage("現在のチャンネル一覧と未保存の編集内容は、無線機のデータで置き換えられます。")
+                    .setNegativeButton("キャンセル", null).setPositiveButton("続行", (d,w) -> startRead()).show();
         } else startRead();
     }
 
@@ -382,20 +555,20 @@ final class MemoryScreen extends ToolScreen {
             channels.clear(); for (Channel c : result.channels) channels.put(c.number,c);
             radioSnapshot=result.image; radioInfo=result.info;
             refreshList();
-            String extra = "Read " + channels.size() + " channels from " + result.firmware + ".";
-            if (radioInfo == null || !radioInfo.hasShiftJisNames()) extra += " This firmware may not display Japanese channel names.";
-            else if (!radioInfo.hasJapaneseData()) extra += " Japanese character data is not installed in the radio.";
+            String extra = "読み込み：" + channels.size() + " チャンネル（送信元：" + result.firmware + ".";
+            if (radioInfo == null || !radioInfo.hasShiftJisNames()) extra += " このファームウェアでは日本語のチャンネル名を表示できない場合があります。";
+            else if (!radioInfo.hasJapaneseData()) extra += " 日本語データが無線機にインストールされていません。";
             finishProgress(extra, Ui.OK);
-            app.toast("Radio memory read complete.");
+            app.toast("無線機メモリーの読み込みが完了しました。");
         });
     }
 
     private void confirmWriteToRadio() {
-        if (channels.isEmpty() && radioSnapshot == null) { app.toast("No channels to write."); return; }
-        new AlertDialog.Builder(app).setTitle("Write memory channels to radio?")
+        if (channels.isEmpty() && radioSnapshot == null) { app.toast("書き込むチャンネルがありません。"); return; }
+        new AlertDialog.Builder(app).setTitle("メモリーチャンネルを無線機に書き込みますか？")
                 .setMessage("IMPORTANT: the radio will be changed to match this entire table. Any channel currently in the radio but absent from this table will be deleted. The app first reads the radio and saves a full binary backup in app storage, then writes only changed blocks, verifies them by reading back, and reboots the radio. Do not disconnect the cable or power off during the operation.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Write to radio", (d,w) -> writeToRadio()).show();
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("無線機へ書き込む", (d,w) -> writeToRadio()).show();
     }
 
     private void writeToRadio() {
@@ -413,14 +586,14 @@ final class MemoryScreen extends ToolScreen {
             try (FileOutputStream out = new FileOutputStream(backup)) { out.write(fresh); out.getFD().sync(); }
             int total=0, done=0; for (RxJaMemoryMap.WriteBlock b : writes) total += b.data.length;
             for (RxJaMemoryMap.WriteBlock b : writes) {
-                if (progress.isCancelled()) throw new IOException("Cancelled");
+                if (progress.isCancelled()) throw new IOException("キャンセルしました");
                 app.radio.writeRxJaMemory(b.address,b.data,progress);
                 done += b.data.length;
-                progress.publish(done*100/total,"Writing changed memory blocks");
+                progress.publish(done*100/total,"変更されたメモリーブロックを書き込み中");
             }
             for (RxJaMemoryMap.WriteBlock b : writes) {
                 byte[] got=app.radio.readRxJaMemoryRange(b.address,b.data.length,progress);
-                if (!java.util.Arrays.equals(got,b.data)) throw new IOException(String.format("Read-back verification failed at 0x%04X",b.address));
+                if (!java.util.Arrays.equals(got,b.data)) throw new IOException(String.format("アドレス0x%04Xで読み戻し検証に失敗しました",b.address));
             }
             app.radio.reboot();
             return new WriteResult(target,writes.size(),backup);
@@ -433,15 +606,15 @@ final class MemoryScreen extends ToolScreen {
                 Channel updated=fromRadio(source); updated.comment=comments.getOrDefault(updated.number,""); channels.put(updated.number,updated);
             }
             refreshList();
-            if (result.blocks==0) { finishProgress("Radio memory already matches the editor; nothing to write.",Ui.OK); return; }
-            finishProgress("Wrote and verified " + result.blocks + " blocks. Radio rebooted. Backup: " + result.backup.getAbsolutePath(),Ui.OK);
-            app.toast("Memory write and verification complete.");
+            if (result.blocks==0) { finishProgress("無線機のメモリーは編集内容と一致しています。書き込みは不要です。",Ui.OK); return; }
+            finishProgress("書き込み・検証完了：" + result.blocks + " ブロック。無線機を再起動しました。バックアップ：" + result.backup.getAbsolutePath(),Ui.OK);
+            app.toast("メモリーの書き込みと検証が完了しました。");
         });
     }
 
     private static void requireRxJaFirmware(String firmware) throws IOException {
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("F4HWN\\s+v(\\d+)",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(firmware==null?"":firmware);
-        if(!m.find() || Integer.parseInt(m.group(1))<5) throw new IOException("Unsupported firmware: " + firmware + " (F4HWN v5 or later is required)");
+        if(!m.find() || Integer.parseInt(m.group(1))<5) throw new IOException("未対応のファームウェアです：" + firmware + "（F4HWN v5以降が必要です）");
     }
 
     private static Channel fromRadio(RxJaMemoryMap.Channel source) {
@@ -459,44 +632,44 @@ final class MemoryScreen extends ToolScreen {
     private static RxJaMemoryMap.Channel toRadio(Channel c) throws IOException {
         RxJaMemoryMap.Channel m=c.radioChannel==null?new RxJaMemoryMap.Channel():c.radioChannel.copy();
         m.number=c.number;m.name=c.name;m.frequencyHz=Math.round(c.frequency*1000000.0);m.offsetHz=Math.round(c.offset*1000000.0);
-        if(m.frequencyHz<18000000L||m.frequencyHz>1300000000L)throw new IOException("Frequency out of RxJa range on channel "+c.number);
-        if(!java.util.Arrays.asList(RxJaMemoryMap.MODES).contains(c.mode))throw new IOException("Unsupported mode on channel "+c.number+": "+c.mode);
+        if(m.frequencyHz<18000000L||m.frequencyHz>1300000000L)throw new IOException("チャンネルの周波数がRxJaの対応範囲外です："+c.number);
+        if(!java.util.Arrays.asList(RxJaMemoryMap.MODES).contains(c.mode))throw new IOException("チャンネルのモードに対応していません："+c.number+": "+c.mode);
         m.duplex=c.duplex;m.mode=c.mode;m.stepHz=(int)Math.round(c.step*1000.0);
         if(c.radioChannel==null)m.power=c.power;
         boolean validStep=false;for(int v:RxJaMemoryMap.STEPS)if(v==m.stepHz)validStep=true;
-        if(!validStep)throw new IOException("Unsupported step on channel "+c.number+": "+c.step);
+        if(!validStep)throw new IOException("チャンネルのステップに対応していません："+c.number+": "+c.step);
         String scan=c.scanList==null?"OFF":c.scanList.trim().toUpperCase(Locale.ROOT);
         if(scan.isEmpty()||scan.equals("OFF")||scan.equals("0"))m.scanList=0;
         else if(scan.equals("ALL"))m.scanList=25;
-        else {try{m.scanList=Integer.parseInt(scan);}catch(NumberFormatException e){throw new IOException("Invalid scan list for channel "+c.number);}}
-        if(m.scanList<0||m.scanList>25)throw new IOException("Scan list must be OFF, 1–24 or ALL (channel "+c.number+")");
+        else {try{m.scanList=Integer.parseInt(scan);}catch(NumberFormatException e){throw new IOException("チャンネルのスキャンリスト指定が不正です："+c.number);}}
+        if(m.scanList<0||m.scanList>25)throw new IOException("スキャンリストはOFFまたは1～24を指定してください（チャンネル："+c.number+")");
         if(c.chirpCsv) {
             String tm=c.tone==null?"":c.tone;
             if(tm.equals("Tone")){m.txTone=new RxJaMemoryMap.Tone();m.txTone.mode="Tone";m.txTone.value=(int)Math.round(c.txTone*10);m.rxTone=new RxJaMemoryMap.Tone();}
             else if(tm.equals("TSQL")){m.txTone=new RxJaMemoryMap.Tone();m.txTone.mode="Tone";m.txTone.value=(int)Math.round(c.rxTone*10);m.rxTone=m.txTone.copy();}
             else if(tm.equals("DTCS")){RxJaMemoryMap.Tone tx=csvTone("DTCS",c.txTone,c.dtcs,c.polarity.length()>0?c.polarity.substring(0,1):"N");RxJaMemoryMap.Tone rx=csvTone("DTCS",c.rxTone,c.dtcs,c.polarity.length()>1?c.polarity.substring(1,2):"N");m.txTone=tx;m.rxTone=rx;}
             else if(tm.equals("Cross")){
-                String[] pair=c.crossMode.split("->",-1);if(pair.length!=2)throw new IOException("Invalid CrossMode on channel "+c.number);
+                String[] pair=c.crossMode.split("->",-1);if(pair.length!=2)throw new IOException("チャンネルのクロスモード指定が不正です："+c.number);
                 m.txTone=csvTone(pair[0],c.txTone,c.dtcs,c.polarity.length()>0?c.polarity.substring(0,1):"N");
                 m.rxTone=csvTone(pair[1],c.rxTone,c.rxDtcsCode,c.polarity.length()>1?c.polarity.substring(1,2):"N");
             }
             else if(tm.isEmpty()){m.txTone=new RxJaMemoryMap.Tone();m.rxTone=new RxJaMemoryMap.Tone();}
         } else if(c.radioChannel==null || !c.tone.equals(c.initialTone) || Math.abs(c.rxTone-c.initialRxTone)>0.001) {
             RxJaMemoryMap.Tone t=new RxJaMemoryMap.Tone();
-            if("Tone".equals(c.tone)){t.mode="Tone";t.value=(int)Math.round(c.rxTone*10);boolean ok=false;for(double v:RxJaMemoryMap.CTCSS)if(Math.abs(v-c.rxTone)<0.05)ok=true;if(!ok)throw new IOException("Unsupported CTCSS tone on channel "+c.number);}
-            else if("DTCS".equals(c.tone)){t.mode="DTCS";try{t.value=Integer.parseInt(c.dtcs.trim());}catch(Exception e){throw new IOException("Invalid DCS code for channel "+c.number);}boolean ok=false;for(int v:RxJaMemoryMap.DTCS)if(v==t.value)ok=true;if(!ok)throw new IOException("Unsupported DCS code on channel "+c.number);t.polarity=c.polarity.length()>1?c.polarity.substring(1,2):"N";}
+            if("Tone".equals(c.tone)){t.mode="Tone";t.value=(int)Math.round(c.rxTone*10);boolean ok=false;for(double v:RxJaMemoryMap.CTCSS)if(Math.abs(v-c.rxTone)<0.05)ok=true;if(!ok)throw new IOException("チャンネルのCTCSSトーンに対応していません："+c.number);}
+            else if("DTCS".equals(c.tone)){t.mode="DTCS";try{t.value=Integer.parseInt(c.dtcs.trim());}catch(Exception e){throw new IOException("チャンネルのDCSコードが不正です："+c.number);}boolean ok=false;for(int v:RxJaMemoryMap.DTCS)if(v==t.value)ok=true;if(!ok)throw new IOException("チャンネルのDCSコードに対応していません："+c.number);t.polarity=c.polarity.length()>1?c.polarity.substring(1,2):"N";}
             m.rxTone=t;
         }
         return m;
     }
 
     private void exportBackup() {
-        if(lastBackup==null || !lastBackup.isFile()) { app.toast("No radio backup is available yet."); return; }
+        if(lastBackup==null || !lastBackup.isFile()) { app.toast("無線機のバックアップはまだありません。"); return; }
         try {
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(FileInputStream in=new FileInputStream(lastBackup)) { byte[] buffer=new byte[8192]; int n; while((n=in.read(buffer))>0)out.write(buffer,0,n); }
             app.saveFile(lastBackup.getName(),out.toByteArray());
-        } catch(Exception e) { app.toast("Could not read the backup: "+e.getMessage()); }
+        } catch(Exception e) { app.toast("バックアップを読み込めません："+e.getMessage()); }
     }
 
     private static RxJaMemoryMap.Tone csvTone(String mode,double toneValue,String dtcsValue,String polarity) throws IOException {
@@ -504,11 +677,11 @@ final class MemoryScreen extends ToolScreen {
         if("Tone".equals(mode)) {
             tone.mode="Tone";tone.value=(int)Math.round(toneValue*10);boolean found=false;
             for(double v:RxJaMemoryMap.CTCSS)if(Math.abs(v-toneValue)<0.05)found=true;
-            if(!found)throw new IOException("Unsupported CTCSS tone: "+toneValue);
+            if(!found)throw new IOException("未対応のCTCSSトーンです："+toneValue);
         } else if("DTCS".equals(mode)) {
-            tone.mode="DTCS";try{tone.value=Integer.parseInt(dtcsValue.trim());}catch(Exception e){throw new IOException("Invalid DCS code: "+dtcsValue);}
+            tone.mode="DTCS";try{tone.value=Integer.parseInt(dtcsValue.trim());}catch(Exception e){throw new IOException("DCSコードが不正です："+dtcsValue);}
             boolean found=false;for(int v:RxJaMemoryMap.DTCS)if(v==tone.value)found=true;
-            if(!found)throw new IOException("Unsupported DCS code: "+tone.value);tone.polarity="R".equals(polarity)?"R":"N";
+            if(!found)throw new IOException("未対応のDCSコードです："+tone.value);tone.polarity="R".equals(polarity)?"R":"N";
         }
         return tone;
     }
@@ -516,28 +689,9 @@ final class MemoryScreen extends ToolScreen {
     private void addChannel() {
         int n = 1;
         while (n <= CHANNEL_COUNT && channels.containsKey(n)) n++;
-        if (n > CHANNEL_COUNT) { app.toast("All 1024 channels are occupied."); return; }
+        if (n > CHANNEL_COUNT) { app.toast("1,024チャンネルすべて使用中です。"); return; }
         Channel c = new Channel(); c.number = n;
         editDialog(c, true);
-    }
-
-    private void selectChannelMode(Channel channel) {
-        final String[] modes = RxJaMemoryMap.MODES;
-        int selected = 0;
-        for (int i = 0; i < modes.length; i++) {
-            if (modes[i].equalsIgnoreCase(channel.mode)) { selected = i; break; }
-        }
-        new AlertDialog.Builder(app)
-                .setTitle("Select Mode · Channel " + channel.number)
-                .setSingleChoiceItems(modes, selected, (dialog, which) -> {
-                    channel.mode = modes[which];
-                    channels.put(channel.number, channel);
-                    refreshList();
-                    app.toast("Channel " + channel.number + " mode: " + channel.mode);
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
     }
 
     private void editChannel(int number) {
@@ -570,9 +724,9 @@ final class MemoryScreen extends ToolScreen {
         ScrollView scroll = new ScrollView(app);
         LinearLayout form = Ui.column(app, Ui.dp(app, 16));
         scroll.addView(form, Ui.matchWrap());
-        EditText name = field(form, "Name (Shift_JIS, max 10 bytes)", c.name, android.text.InputType.TYPE_CLASS_TEXT);
-        EditText freq = field(form, "Frequency MHz", c.frequency == 0 ? "145.00000" : String.valueOf(c.frequency), android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        TextView modeTitle = Ui.body(app, "Mode（タップして選択）");
+        EditText name = field(form, "名前（Shift_JIS、最大10バイト）", c.name, android.text.InputType.TYPE_CLASS_TEXT);
+        EditText freq = field(form, "周波数 MHz", c.frequency == 0 ? "145.00000" : String.valueOf(c.frequency), android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        TextView modeTitle = Ui.body(app, "モード（タップして選択）");
         modeTitle.setPadding(0, Ui.dp(app, 7), 0, Ui.dp(app, 3));
         form.addView(modeTitle);
         final String[] selectedMode = {c.mode == null || c.mode.trim().isEmpty() ? "FM" : c.mode.trim().toUpperCase(Locale.ROOT)};
@@ -588,20 +742,22 @@ final class MemoryScreen extends ToolScreen {
             for (int i = 0; i < options.length; i++) {
                 if (options[i].equalsIgnoreCase(selectedMode[0])) { checked = i; break; }
             }
-            new AlertDialog.Builder(app).setTitle("Select Mode")
+            new AlertDialog.Builder(app).setTitle("モード選択")
                     .setSingleChoiceItems(options, checked, (dialog, which) -> {
                         selectedMode[0] = options[which];
                         mode.setText(selectedMode[0] + "  ▾");
                         dialog.dismiss();
-                    }).setNegativeButton("Cancel", null).show();
+                    }).setNegativeButton("キャンセル", null).show();
         });
-        TextView stepTitle = Ui.body(app, "Step（タップして選択）");
+        TextView stepTitle = Ui.body(app, "ステップ（タップして選択）");
         stepTitle.setPadding(0, Ui.dp(app, 7), 0, Ui.dp(app, 3));
         form.addView(stepTitle);
-        final double[] stepValues = {5.0, 6.25, 8.33, 10.0, 12.5, 15.0,
-                20.0, 25.0, 30.0, 50.0, 100.0, 125.0, 150.0, 200.0, 500.0};
-        final String[] stepOptions = {"5 kHz", "6.25 kHz", "8.33 kHz", "10 kHz", "12.5 kHz", "15 kHz",
-                "20 kHz", "25 kHz", "30 kHz", "50 kHz", "100 kHz", "125 kHz", "150 kHz", "200 kHz", "500 kHz"};
+        final double[] stepValues = {0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 1.25, 2.5,
+                5.0, 6.25, 8.33, 9.0, 10.0, 12.5, 15.0, 20.0, 25.0, 30.0,
+                50.0, 100.0, 125.0, 150.0, 200.0, 500.0};
+        final String[] stepOptions = {"0.01 kHz", "0.05 kHz", "0.1 kHz", "0.25 kHz", "0.5 kHz", "1 kHz", "1.25 kHz", "2.5 kHz",
+                "5 kHz", "6.25 kHz", "8.33 kHz", "9 kHz", "10 kHz", "12.5 kHz", "15 kHz", "20 kHz", "25 kHz", "30 kHz",
+                "50 kHz", "100 kHz", "125 kHz", "150 kHz", "200 kHz", "500 kHz"};
         final double[] selectedStep = {c.step > 0 ? c.step : 5.0};
         TextView step = Ui.body(app, formatStep(selectedStep[0]) + "  ▾");
         step.setTextColor(Ui.TEXT);
@@ -614,14 +770,14 @@ final class MemoryScreen extends ToolScreen {
             for (int i = 0; i < stepValues.length; i++) {
                 if (Math.abs(stepValues[i] - selectedStep[0]) < 0.01) { checked = i; break; }
             }
-            new AlertDialog.Builder(app).setTitle("Select Step")
+            new AlertDialog.Builder(app).setTitle("ステップ選択")
                     .setSingleChoiceItems(stepOptions, checked, (dialog, which) -> {
                         selectedStep[0] = stepValues[which];
                         step.setText(stepOptions[which] + "  ▾");
                         dialog.dismiss();
-                    }).setNegativeButton("Cancel", null).show();
+                    }).setNegativeButton("キャンセル", null).show();
         });
-        TextView scanTitle = Ui.body(app, "Scan List（タップして選択）");
+        TextView scanTitle = Ui.body(app, "スキャンリスト（タップして選択）");
         scanTitle.setPadding(0, Ui.dp(app, 7), 0, Ui.dp(app, 3));
         form.addView(scanTitle);
         final String[] selectedScan = {normalizeScanList(c.scanList)};
@@ -632,34 +788,34 @@ final class MemoryScreen extends ToolScreen {
         scan.setBackground(Ui.rounded(Ui.BG, Ui.dp(app, 8), Ui.LINE, 1));
         form.addView(scan, Ui.matchWrap());
         scan.setOnClickListener(v -> {
-            String[] options = new String[26];
+            String[] options = new String[25];
             options[0] = "OFF";
             for (int i = 1; i <= 24; i++) options[i] = scanListOptionLabel(i);
-            options[25] = "ALL";
             int checked = parseScanListNumber(selectedScan[0]);
-            new AlertDialog.Builder(app).setTitle("Select Scan List")
-                    .setSingleChoiceItems(options, checked < 0 ? 0 : checked, (dialog, which) -> {
-                        selectedScan[0] = which == 0 ? "OFF" : which == 25 ? "ALL" : String.valueOf(which);
+            if (checked < 0 || checked > 24) checked = 0;
+            new AlertDialog.Builder(app).setTitle("スキャンリスト選択")
+                    .setSingleChoiceItems(options, checked, (dialog, which) -> {
+                        selectedScan[0] = which == 0 ? "OFF" : String.valueOf(which);
                         scan.setText(options[which]);
                         dialog.dismiss();
-                    }).setNegativeButton("Cancel", null).show();
+                    }).setNegativeButton("キャンセル", null).show();
         });
         String initialToneInput = "Tone".equals(c.tone) ? String.valueOf(c.rxTone)
                 : "DTCS".equals(c.tone) ? "D" + c.dtcs + c.polarity.substring(Math.min(1,c.polarity.length())) : "";
-        EditText rxTone = field(form, "RX tone (CTCSS Hz, DCS e.g. D023N, blank = none)", initialToneInput, android.text.InputType.TYPE_CLASS_TEXT);
-        EditText comment = field(form, "Comment (CSV only)", c.comment, android.text.InputType.TYPE_CLASS_TEXT);
+        EditText rxTone = field(form, "受信トーン（CTCSS Hz、DCS例：D023N、空欄＝なし）", initialToneInput, android.text.InputType.TYPE_CLASS_TEXT);
+        EditText comment = field(form, "コメント（CSVのみ）", c.comment, android.text.InputType.TYPE_CLASS_TEXT);
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(app).setTitle(isNew ? "Add channel " + c.number : "Edit channel " + c.number)
+        AlertDialog.Builder builder = new AlertDialog.Builder(app).setTitle(isNew ? "チャンネル追加 " + c.number : "チャンネル編集 " + c.number)
                 .setView(scroll)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (d, w) -> {
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("保存", (d, w) -> {
                     try {
                         c.name = name.getText().toString().trim();
                         validateJapaneseName(c.name);
                         c.frequency = Double.parseDouble(freq.getText().toString().trim());
-                        if (c.frequency < 18 || c.frequency > 1300) throw new IllegalArgumentException("RxJa memory frequency must be between 18 and 1300 MHz.");
+                        if (c.frequency < 18 || c.frequency > 1300) throw new IllegalArgumentException("周波数は18～1,300 MHzの範囲で指定してください。");
                         c.mode = selectedMode[0];
-                        if (!java.util.Arrays.asList(RxJaMemoryMap.MODES).contains(c.mode)) throw new IllegalArgumentException("Unsupported mode: " + c.mode);
+                        if (!java.util.Arrays.asList(RxJaMemoryMap.MODES).contains(c.mode)) throw new IllegalArgumentException("未対応のモードです：" + c.mode);
                         c.step = selectedStep[0];
                         c.scanList = selectedScan[0];
                         String toneText = rxTone.getText().toString().trim().toUpperCase(Locale.ROOT);
@@ -677,52 +833,77 @@ final class MemoryScreen extends ToolScreen {
                         channels.put(c.number, c);
                         refreshList();
                     } catch (Exception e) {
-                        app.toast("Channel not saved: " + e.getMessage());
+                        app.toast("チャンネルを保存できません：" + e.getMessage());
                     }
                 });
-        if (!isNew) builder.setNeutralButton("Delete", (d, w) -> confirmDelete(c.number));
+        if (!isNew) builder.setNeutralButton("削除", (d, w) -> confirmDelete(c.number));
         builder.show();
     }
 
     private static void validateJapaneseName(String value) throws Exception {
         RxJaSjis.Encoded encoded=RxJaSjis.encodeName(value,10);
-        if(!encoded.unsupported.isEmpty()) throw new IllegalArgumentException("Unsupported RxJa font character(s): " + encoded.unsupported);
-        if(encoded.truncated) throw new IllegalArgumentException("Name exceeds the 10-byte Shift_JIS limit.");
+        if(!encoded.unsupported.isEmpty()) throw new IllegalArgumentException("RxJaフォントで使用できない文字があります：" + encoded.unsupported);
+        if(encoded.truncated) throw new IllegalArgumentException("名前がShift_JISの10バイト制限を超えています。");
     }
 
     private void confirmDelete(int number) {
-        new AlertDialog.Builder(app).setTitle("Delete channel " + number + "?")
-                .setMessage("This removes the channel from the local editing list.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete", (d, w) -> { channels.remove(number); refreshList(); })
+        new AlertDialog.Builder(app).setTitle("チャンネル削除 " + number + "?")
+                .setMessage("このチャンネルをアプリ内の編集一覧から削除します。")
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("削除", (d, w) -> { channels.remove(number); refreshList(); })
                 .show();
     }
 
     private void clearAll() {
         if (channels.isEmpty()) return;
-        new AlertDialog.Builder(app).setTitle("Clear all channels?")
-                .setMessage("This clears the local editing list only. No radio data is changed.")
-                .setNegativeButton("Cancel", null)
+        new AlertDialog.Builder(app).setTitle("すべてのチャンネルを消去しますか？")
+                .setMessage("アプリ内の編集一覧のみを消去します。無線機のデータは変更されません。")
+                .setNegativeButton("キャンセル", null)
                 .setPositiveButton("Clear", (d, w) -> { channels.clear(); refreshList(); })
                 .show();
     }
 
-    private void loadJapanPreset() {
-        new AlertDialog.Builder(app).setTitle("Load Japan frequency preset?")
-                .setMessage("Imports the RxJa project's bundled Japanese common-frequency list (299 channels) into the editor. The current local table will be replaced; the radio is not changed until you explicitly tap Write radio.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Load preset", (d, w) -> {
-                    try (java.io.InputStream in = app.getAssets().open("presets/jp-common.csv");
+    private void chooseMemoryPreset() {
+        final String[] labels = {
+                "RxJaバンドル（標準スキャンリスト名）",
+                "エアバンド特化プリセット（270件）"
+        };
+        new AlertDialog.Builder(app)
+                .setTitle("メモリーチャンネルプリセット")
+                .setItems(labels, (dialog, which) -> {
+                    if (which == 0) {
+                        loadBundledPreset("presets/jp-common.csv", labels[0],
+                                "RxJa標準の日本向け周波数プリセットと標準スキャンリスト名");
+                    } else if (which == 1) {
+                        loadBundledPreset("presets/airband-japan.csv", labels[1],
+                                "国内空港・地方空港・自衛隊／米軍関連基地・航空路管制のエアバンド用プリセットと専用スキャンリスト名");
+                    }
+                })
+                .setNegativeButton("キャンセル", null)
+                .show();
+    }
+
+    private void loadBundledPreset(String assetPath, String title, String description) {
+        new AlertDialog.Builder(app).setTitle(title + "を読み込みますか？")
+                .setMessage(description + "をアプリ内蔵CSVから読み込みます。現在のメモリー一覧は置き換えられます。無線機本体のデータは、この操作では変更されません。")
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("読み込む", (d, w) -> {
+                    try (java.io.InputStream in = app.getAssets().open(assetPath);
                          ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                         byte[] buffer = new byte[8192]; int n;
                         while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
                         List<Channel> parsed = parseCsv(decodeCsv(out.toByteArray()));
+                        if (parsed.isEmpty()) throw new IOException("プリセットにチャンネルがありません。");
+                        String profile = assetPath.contains("airband") ? PROFILE_AIRBAND : PROFILE_RXJA;
+                        app.getSharedPreferences("rxja_tools", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("scan_list_name_profile", profile).apply();
                         channels.clear();
                         for (Channel c : parsed) channels.put(c.number, c);
                         radioSnapshot = null;
                         refreshList();
-                        app.toast("Loaded " + parsed.size() + " preset channels. Review before writing.");
+                        app.toast("読み込み完了：" + parsed.size() + " チャンネル。書き込み前に内容を確認してください。");
                     } catch (Exception e) {
-                        app.toast("Preset import failed: " + e.getMessage());
+                        app.toast("プリセットの読み込みに失敗しました：" + e.getMessage());
                     }
                 }).show();
     }
@@ -735,19 +916,18 @@ final class MemoryScreen extends ToolScreen {
             if (bytes == null) return;
             try {
                 List<Channel> parsed = parseCsv(decodeCsv(bytes));
-                if (parsed.isEmpty()) throw new IOException("No channel rows were found.");
-                new AlertDialog.Builder(app).setTitle("Import " + name)
-                        .setMessage(parsed.size() + " channel(s) found. Replace the current list or merge by channel number?")
-                        .setNegativeButton("Cancel", null)
-                        .setNeutralButton("Merge", (d, w) -> { for (Channel c : parsed) channels.put(c.number, c); refreshList(); app.toast("CSV merged."); })
-                        .setPositiveButton("Replace", (d, w) -> { channels.clear(); for (Channel c : parsed) channels.put(c.number, c); refreshList(); app.toast("CSV imported."); })
+                if (parsed.isEmpty()) throw new IOException("チャンネルデータが見つかりません。");
+                new AlertDialog.Builder(app).setTitle("読み込み：" + name)
+                        .setMessage(parsed.size() + "件のチャンネルが見つかりました。現在の一覧を置き換えますか、それともチャンネル番号で統合しますか？")
+                        .setNegativeButton("キャンセル", null)
+                        .setNeutralButton("Merge", (d, w) -> { for (Channel c : parsed) channels.put(c.number, c); refreshList(); app.toast("CSVを統合しました。"); })
+                        .setPositiveButton("置き換え", (d, w) -> { channels.clear(); for (Channel c : parsed) channels.put(c.number, c); refreshList(); app.toast("CSVを読み込みました。"); })
                         .show();
-            } catch (Exception e) { app.toast("CSV import failed: " + e.getMessage()); }
+            } catch (Exception e) { app.toast("CSVの読み込みに失敗しました：" + e.getMessage()); }
         });
     }
 
-    private void exportCsv() {
-        if (channels.isEmpty()) { app.toast("There are no channels to export."); return; }
+    private String buildChannelsCsv() {
         StringBuilder csv = new StringBuilder("\uFEFFLocation,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,RxDtcsCode,CrossMode,Mode,TStep,Skip,Power,Comment,ScanList\r\n");
         for (Channel c : channels.values()) {
             csv.append(c.number).append(',').append(csv(c.name)).append(',')
@@ -759,7 +939,12 @@ final class MemoryScreen extends ToolScreen {
                     .append(String.format(Locale.US, "%.2f", c.step)).append(',').append(csv(c.skip)).append(',')
                     .append(csv(powerLabel(c.power))).append(',').append(csv(c.comment)).append(',').append(csv(c.scanList)).append("\r\n");
         }
-        app.saveFile("uvk1-rxja-memory.csv", csv.toString().getBytes(StandardCharsets.UTF_8), "text/csv");
+        return csv.toString();
+    }
+
+    private void exportCsv() {
+        if (channels.isEmpty()) { app.toast("書き出すチャンネルがありません。"); return; }
+        app.saveFile("uvk1-rxja-memory.csv", buildChannelsCsv().getBytes(StandardCharsets.UTF_8), "text/csv");
     }
 
     private static String csv(String value) {
@@ -769,7 +954,7 @@ final class MemoryScreen extends ToolScreen {
 
     private static String decodeCsv(byte[] bytes) throws IOException {
         if(bytes.length>=2 && ((bytes[0]&255)==0xFF&&(bytes[1]&255)==0xFE || (bytes[0]&255)==0xFE&&(bytes[1]&255)==0xFF))
-            throw new IOException("UTF-16 CSV is not supported; save as UTF-8 or Shift_JIS.");
+            throw new IOException("UTF-16形式のCSVには対応していません。UTF-8またはShift_JISで保存してください。");
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().replaceFirst("^\uFEFF","");
@@ -800,7 +985,7 @@ final class MemoryScreen extends ToolScreen {
         java.util.HashMap<String, Integer> columns = new java.util.HashMap<>();
         for (int i = 0; i < header.size(); i++) columns.put(header.get(i).trim().toLowerCase(Locale.ROOT), i);
         if (!columns.containsKey("location") || !columns.containsKey("frequency"))
-            throw new IOException("CHIRP CSV must contain Location and Frequency columns.");
+            throw new IOException("CHIRPのCSVにはLocation列とFrequency列が必要です。");
         List<Channel> result = new ArrayList<>();
         for (int r = 1; r < rows.size(); r++) {
             List<String> row = rows.get(r);
@@ -808,12 +993,12 @@ final class MemoryScreen extends ToolScreen {
             if (location.trim().isEmpty()) continue;
             Channel c = new Channel();
             try { c.number = Integer.parseInt(location.trim()); }
-            catch (NumberFormatException e) { throw new IOException("Invalid channel number on CSV row " + (r + 1)); }
-            if (c.number < 1 || c.number > CHANNEL_COUNT) throw new IOException("Channel number out of range on CSV row " + (r + 1));
+            catch (NumberFormatException e) { throw new IOException("CSVの行番号が不正です：" + (r + 1)); }
+            if (c.number < 1 || c.number > CHANNEL_COUNT) throw new IOException("CSVのチャンネル番号が範囲外です：" + (r + 1));
             c.name = cell(row, columns, "name");
-            try { validateJapaneseName(c.name); } catch (Exception e) { throw new IOException("Invalid Shift_JIS channel name on CSV row " + (r + 1) + ": " + e.getMessage()); }
+            try { validateJapaneseName(c.name); } catch (Exception e) { throw new IOException("CSVのチャンネル名がShift_JISとして不正です（行：" + (r + 1) + ": " + e.getMessage()); }
             try { c.frequency = Double.parseDouble(cell(row, columns, "frequency").trim()); }
-            catch (Exception e) { throw new IOException("Invalid frequency on CSV row " + (r + 1)); }
+            catch (Exception e) { throw new IOException("CSVの周波数が不正です（行：" + (r + 1)); }
             c.duplex = cell(row, columns, "duplex");
             try { c.offset = number(cell(row, columns, "offset"), 0); } catch (Exception ignored) { }
             c.tone = cell(row, columns, "tone");
